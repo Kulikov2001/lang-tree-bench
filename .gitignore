@@ -1,0 +1,8 @@
+/target/
+/Cargo.lock
+.DS_Store
+.env
+.idea/
+.vscode/
+*.swp
+/venv/
