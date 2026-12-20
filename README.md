@@ -212,3 +212,45 @@ The core on the VPS is fast. It is the memory that is slow. I measured both with
 | The same, 512 MB on 2 MB pages | 156 ns | 73 ns |
 
 The tree here holds 1.4 million nodes and as many strings, over 100 MB scattered across the heap. Every search step waits for the next node to load from memory, so the time goes almost entirely to memory latency, not to computation. On the VPS that latency is 2–3 times higher, for two reasons. In a virtual machine every address is translated twice (guest and host page tables), so a TLB miss costs more. And the VM gets little of the L3 cache: the 9950X has 32 MB of L3 per die, yet with a 32 MB buffer the latency on the VPS is already 151 ns, the same as RAM. Python suffers the same way, since it also keeps 1.4 million objects on the heap. Hence the gap.
+
+### Why Rattle comes first
+
+It is the allocator, not the code. Rattle has its own allocator, modelled on mimalloc: it takes memory in 2 MB segments and asks the kernel for huge pages for them itself (`madvise(MADV_HUGEPAGE)`, 54 such calls under `strace`). The other languages go through glibc `malloc` on 4 KB pages. The tree takes about 100 MB. On 4 KB pages that is 25,000 pages, while the laptop's Haswell TLB holds about 1,100 entries, so almost every step down the tree is a TLB miss and a page-table walk. On 2 MB pages it is about 50 pages.
+
+Process memory on the laptop 2 s after start (`/proc/<pid>/smaps_rollup`):
+
+| Language | Resident | Of which on huge pages |
+|---|---|---|
+| Rattle | 100 MB | 96 MB |
+| C | 112 MB | 0 |
+| NASM | 120 MB | 0 |
+| Rust | 121 MB | 0 |
+| C++ | 139 MB | 0 |
+
+Rattle is also denser: its blocks have no 16-byte header, unlike glibc's. Its 100 MB is exactly the full tree: 1.44 million nodes of 48 bytes plus keys of 24 bytes come to 99 MiB. So it does build the whole tree, and the checksum keeps it from dropping the search.
+
+To compare the code itself, I put everyone on an equal footing. Laptop, 5 rounds, median, s. This is a separate session, so the numbers differ slightly from the table above:
+
+| Language | As is | All on huge pages | All on 4 KB pages |
+|---|---|---|---|
+| NASM | 2.93 | 2.64 | 2.93 |
+| Rattle | 2.92 | 2.92 | 3.21 |
+| Rust | 3.17 | 2.90 | 3.17 |
+| C++ | 3.34 | 3.07 | 3.34 |
+| C | 4.17 | 3.89 | 4.17 |
+
+On an equal footing NASM comes first, and Rattle is level with Rust. For programs on glibc, huge pages are turned on with the standard tunable `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (glibc 2.35+), which gave C++, C, Rust and NASM 8–10%. Rattle's can be turned off by running it through a wrapper that calls `prctl(PR_SET_THP_DISABLE)`; without them it is 10% slower:
+
+```c
+// nothp.c: gcc -O2 nothp.c -o nothp && ./nothp ./tree_bench
+#include <sys/prctl.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);  // the setting survives exec
+    execv(argv[1], argv + 1);
+    return 1;
+}
+```
+
+The main tables measure the languages as they are, with their standard runtimes, so Rattle's allocator rightly counts in its favour there. But they do not show that Rattle generates the fastest code.
