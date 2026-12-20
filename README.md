@@ -217,29 +217,68 @@ The tree here holds 1.4 million nodes and as many strings, over 100 MB scattered
 
 It is the allocator, not the code. Rattle has its own allocator, modelled on mimalloc: it takes memory in 2 MB segments and asks the kernel for huge pages for them itself (`madvise(MADV_HUGEPAGE)`, 54 such calls under `strace`). The other languages go through glibc `malloc` on 4 KB pages. The tree takes about 100 MB. On 4 KB pages that is 25,000 pages, while the laptop's Haswell TLB holds about 1,100 entries, so almost every step down the tree is a TLB miss and a page-table walk. On 2 MB pages it is about 50 pages.
 
-Process memory on the laptop 2 s after start (`/proc/<pid>/smaps_rollup`):
+To compare the code itself, I put everyone on an equal footing in two ways:
+- **all on 4 KB pages**: every program runs through the `nothp` wrapper (code below), which calls `prctl(PR_SET_THP_DISABLE)`. The setting survives `exec` and covers the whole process, whatever allocator it uses, so this mode is equal for all 12;
+- **all on huge pages**: programs on glibc (C, C++, NASM, Rust) get the standard tunable `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (glibc 2.35+), and Rattle takes them itself. Go, FreePascal, Node, Bun, PyPy and CPython have no such switch: only the system-wide THP setting `always` puts them on huge pages, and that needs root. So they get a dash.
 
-| Language | Resident | Of which on huge pages |
-|---|---|---|
-| Rattle | 100 MB | 96 MB |
-| C | 112 MB | 0 |
-| NASM | 120 MB | 0 |
-| Rust | 121 MB | 0 |
-| C++ | 139 MB | 0 |
+Laptop, all 28 variants mixed in every round, 5 rounds, median, s. Sorted by the 4 KB mode:
 
-Rattle is also denser: its blocks have no 16-byte header, unlike glibc's. Its 100 MB is exactly the full tree: 1.44 million nodes of 48 bytes plus keys of 24 bytes come to 99 MiB. So it does build the whole tree, and the checksum keeps it from dropping the search.
+| # | Language | As is | All on huge pages | All on 4 KB pages |
+|---|---|---|---|---|
+| 1 | NASM | 2.92 | 2.62 | 2.94 |
+| 2 | Rust | 3.15 | 2.88 | 3.18 |
+| 3 | Rattle | 2.87 | 2.87 | 3.24 |
+| 4 | C++ | 3.34 | 3.07 | 3.31 |
+| 5 | C | 4.26 | 3.91 | 4.26 |
+| 6 | Go | 4.48 | — | 4.47 |
+| 7 | FreePascal | 5.79 | — | 5.75 |
+| 8 | Node | 7.72 | — | 7.77 |
+| 9 | PyPy --jit | 7.83 | — | 7.77 |
+| 10 | Bun | 7.78 | — | 7.84 |
+| 11 | Python -OO | 16.35 | — | 16.37 |
+| 12 | Python -O | 16.31 | — | 16.38 |
 
-To compare the code itself, I put everyone on an equal footing. Laptop, 5 rounds, median, s. This is a separate session, so the numbers differ slightly from the table above:
+Process memory 2 s after start (`/proc/<pid>/smaps_rollup`), MB. The slow languages have not finished the tree by then, so their "used" figure is below the full size. What matters here is how much of it is on huge pages:
 
-| Language | As is | All on huge pages | All on 4 KB pages |
-|---|---|---|---|
-| NASM | 2.93 | 2.64 | 2.93 |
-| Rattle | 2.92 | 2.92 | 3.21 |
-| Rust | 3.17 | 2.90 | 3.17 |
-| C++ | 3.34 | 3.07 | 3.34 |
-| C | 4.17 | 3.89 | 4.17 |
+| Language | Used, MB | On huge pages: as is | in huge pages mode | in 4 KB mode |
+|---|---|---|---|---|
+| NASM | 119 | 0 | 120 | 0 |
+| Rust | 122 | 0 | 122 | 0 |
+| Rattle | 102 | 98 | 98 | 0 |
+| C++ | 138 | 0 | 136 | 0 |
+| C | 113 | 0 | 110 | 0 |
+| Go | 88 | 0 | — | 0 |
+| FreePascal | 116 | 0 | — | 0 |
+| Node | 185 | 0 | — | 0 |
+| PyPy --jit | 165 | 0 | — | 0 |
+| Bun | 172 | 0 | — | 0 |
+| Python -OO | 71 | 0 | — | 0 |
+| Python -O | 71 | 0 | — | 0 |
 
-On an equal footing NASM comes first, and Rattle is level with Rust. For programs on glibc, huge pages are turned on with the standard tunable `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` (glibc 2.35+), which gave C++, C, Rust and NASM 8–10%. Rattle's can be turned off by running it through a wrapper that calls `prctl(PR_SET_THP_DISABLE)`; without them it is 10% slower:
+As is, only Rattle runs on huge pages. That is why the 4 KB mode changes nothing for the seven languages without a switch: they are on 4 KB pages anyway. Rattle is also denser: its blocks have no 16-byte header, unlike glibc's. Its ~100 MB is exactly the full tree: 1.44 million nodes of 48 bytes plus keys of 24 bytes come to 99 MiB. So it does build the whole tree, and the checksum keeps it from dropping the search.
+
+On an equal footing NASM comes first. On 4 KB pages Rust, Rattle and C++ follow it, and on huge pages Rattle and Rust are level (2.87 and 2.88). Rattle is not ahead; it is in one group with Rust and C++.
+
+On the VPS this session was hit by outside load again: some rounds were on average up to 30% slower than the best times, so I don't give absolute numbers from there. But the variants of one language ran back to back in every round, seconds apart, and the noise barely touches their ratio. Change relative to "as is", median over rounds:
+
+| Language | huge pages: laptop | huge pages: VPS | 4 KB: laptop | 4 KB: VPS |
+|---|---|---|---|---|
+| NASM | −11% | −18% | +1% | −1% |
+| Rust | −9% | −12% | +1% | −2% |
+| Rattle | already on them | already on them | +13% | +15% |
+| C++ | −8% | −16% | −1% | −2% |
+| C | −8% | −12% | 0% | +2% |
+| Go | — | — | 0% | +6% |
+| FreePascal | — | — | −1% | −2% |
+| Node | — | — | 0% | +3% |
+| PyPy --jit | — | — | −1% | +1% |
+| Bun | — | — | +1% | −1% |
+| Python -OO | — | — | 0% | +1% |
+| Python -O | — | — | 0% | +1% |
+
+Huge pages help more on the VPS than on the laptop: in a virtual machine a TLB miss costs more (see above, why the 9950X lost to the laptop). Go got +6% in the 4 KB mode on the VPS, but as is it does not run on huge pages, so this is noise from this session.
+
+The wrapper:
 
 ```c
 // nothp.c: gcc -O2 nothp.c -o nothp && ./nothp ./tree_bench
