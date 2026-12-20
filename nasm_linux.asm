@@ -9,8 +9,8 @@
 ;   значения, которые живут через вызовы libc, лежат в rbx/r12-r15;
 ; - вместо GetStdHandle/WriteConsoleA write(1, ...), вместо GetTickCount
 ;   и QueryPerformanceCounter clock_gettime(CLOCK_MONOTONIC);
-; - исправлено: в nasm.asm generate_random_string затирает rdx,
-;   где лежит выбор операции 0..9, поэтому вставок там ~3%, а не 20%.
+; - generate_random_string портит rdx, поэтому выбор операции 0..9
+;   сохраняется заранее (в nasm.asm до исправления вставок было ~3%, а не 20%).
 
 default rel
 

@@ -504,10 +504,12 @@ main:
     xor rdx, rdx
     mov ecx, 10
     div ecx            ; edx = 0..9
-    
+    mov [rbp-8], edx   ; generate_random_string портит rdx: сохраняем выбор
+
     call generate_random_string
     mov r14, rax
-    
+    mov edx, [rbp-8]   ; возвращаем выбор операции 0..9
+
     cmp edx, 4
     jle .do_find       ; 0-4: поиск (~50%)
     cmp edx, 6
