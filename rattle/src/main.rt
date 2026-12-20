@@ -1,0 +1,204 @@
+// tree_bench.rt — порт cpp.cpp на Rattle (https://github.com/anthropics/rattle)
+//
+// Rattle собирает только под x86-64 Linux. Сборка: см. раздел «Rattle» в README.md.
+//
+// Файл написан на Rust-диалекте Rattle, как программы из rattle/tests/first_programs:
+// переполнение, выход за границы и деление на ноль проверяются во время работы и
+// аварийно завершают программу. Rattle выносит программе вердикт «безопасна»,
+// но без контрактов ничего не доказывает про то, что именно она печатает.
+
+#![dialect(Rust)]
+
+use std::cmp::Ordering;
+use std::fs::File;
+use std::hint::black_box;
+use std::io::{self, Read, Write};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const N_INITIAL: usize = 1_200_000;
+const N_OPERATIONS: usize = 1_200_000;
+const STR_LEN: usize = 24;
+
+const CHARS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+// ---- std::mt19937_64: внешних крейтов у Rattle нет, поэтому генератор свой
+
+const NN: usize = 312;
+const MM: usize = 156;
+const MATRIX_A: u64 = 0xB502_6F5A_A966_19E9;
+const UPPER_MASK: u64 = 0xFFFF_FFFF_8000_0000;
+const LOWER_MASK: u64 = 0x0000_0000_7FFF_FFFF;
+
+struct Mt19937_64 {
+    state: [u64; NN],
+    index: usize,
+}
+
+impl Mt19937_64 {
+    fn new(seed: u64) -> Mt19937_64 {
+        let mut state = [0u64; NN];
+        state[0] = seed;
+        for i in 1..NN {
+            let prev = state[i - 1];
+            state[i] = 6_364_136_223_846_793_005u64
+                .wrapping_mul(prev ^ (prev >> 62))
+                .wrapping_add(i as u64);
+        }
+        Mt19937_64 { state, index: NN }
+    }
+
+    fn twist(&mut self) {
+        for i in 0..NN - MM {
+            let x = (self.state[i] & UPPER_MASK) | (self.state[i + 1] & LOWER_MASK);
+            self.state[i] = self.state[i + MM] ^ (x >> 1) ^ ((x & 1) * MATRIX_A);
+        }
+        for i in NN - MM..NN - 1 {
+            let x = (self.state[i] & UPPER_MASK) | (self.state[i + 1] & LOWER_MASK);
+            self.state[i] = self.state[i + MM - NN] ^ (x >> 1) ^ ((x & 1) * MATRIX_A);
+        }
+        let x = (self.state[NN - 1] & UPPER_MASK) | (self.state[0] & LOWER_MASK);
+        self.state[NN - 1] = self.state[MM - 1] ^ (x >> 1) ^ ((x & 1) * MATRIX_A);
+        self.index = 0;
+    }
+
+    #[inline]
+    fn next_u64(&mut self) -> u64 {
+        if self.index >= NN {
+            self.twist();
+        }
+        let mut x = self.state[self.index];
+        self.index += 1;
+        x ^= (x >> 29) & 0x5555_5555_5555_5555;
+        x ^= (x << 17) & 0x71D6_7FFF_EDA6_0000;
+        x ^= (x << 37) & 0xFFF7_EEE0_0000_0000;
+        x ^ (x >> 43)
+    }
+
+    /// Равномерное число из [0, n), как uniform_int_distribution(0, n - 1):
+    /// хвост, который не делится на n, отбрасывается.
+    #[inline]
+    fn below(&mut self, n: u64) -> u64 {
+        let limit = u64::MAX - u64::MAX % n;
+        loop {
+            let x = self.next_u64();
+            if x < limit {
+                return x % n;
+            }
+        }
+    }
+}
+
+/// Зерно как у std::random_device: энтропия от ОС, а если её нет — время.
+fn seed() -> u64 {
+    let mut bytes = [0u8; 8];
+    if let Ok(mut urandom) = File::open("/dev/urandom") {
+        if urandom.read_exact(&mut bytes).is_ok() {
+            return u64::from_le_bytes(bytes);
+        }
+    }
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(since) => since.as_nanos() as u64,
+        Err(_) => 0x9E37_79B9_7F4A_7C15,
+    }
+}
+
+fn random_string(rng: &mut Mt19937_64) -> String {
+    let mut s = String::with_capacity(STR_LEN);
+    for _ in 0..STR_LEN {
+        let idx = rng.below(CHARS.len() as u64) as usize;
+        s.push(CHARS[idx] as char);
+    }
+    s
+}
+
+// ---- Дерево
+
+struct Node {
+    key: String,
+    value: u64,
+    left: Option<Box<Node>>,
+    right: Option<Box<Node>>,
+}
+
+impl Node {
+    fn new(key: String, value: u64) -> Box<Node> {
+        Box::new(Node { key, value, left: None, right: None })
+    }
+}
+
+/// Итеративная вставка. Вместо сырого `Node*` из C++ идём по «слоту»: ссылке на
+/// поле left/right, в которое и кладём новый узел.
+fn insert_iterative(root: &mut Option<Box<Node>>, key: String, value: u64) {
+    let mut slot = root;
+    while let Some(node) = slot {
+        match key.cmp(&node.key) {
+            Ordering::Less => slot = &mut node.left,
+            Ordering::Greater => slot = &mut node.right,
+            Ordering::Equal => {
+                node.value = value; // обновляем значение
+                return;
+            }
+        }
+    }
+    *slot = Some(Node::new(key, value));
+}
+
+fn find_iterative(root: &Option<Box<Node>>, key: &String) -> u64 {
+    let mut current = root;
+    while let Some(node) = current {
+        current = match key.cmp(&node.key) {
+            Ordering::Less => &node.left,
+            Ordering::Greater => &node.right,
+            Ordering::Equal => return node.value,
+        };
+    }
+    0
+}
+
+fn main() {
+    let mut rng = Mt19937_64::new(seed());
+
+    let t0 = Instant::now();
+
+    print!("Заполнение дерева ");
+    io::stdout().flush().unwrap();
+
+    let mut root = Some(Node::new(random_string(&mut rng), 0));
+
+    for i in 1..=N_INITIAL {
+        insert_iterative(&mut root, random_string(&mut rng), i as u64);
+        if i % 100_000 == 0 {
+            print!(".");
+            io::stdout().flush().unwrap();
+        }
+    }
+    print!("\n");
+
+    println!("Операции...");
+
+    let mut ops: usize = 0;
+    while ops < N_OPERATIONS {
+        let r = rng.below(10);
+        let key = random_string(&mut rng);
+
+        // black_box не даёт оптимизатору выкинуть поиск, результат которого не нужен
+        if r <= 4 {
+            // ~50% поиск
+            black_box(find_iterative(&root, &key));
+        } else if r <= 6 {
+            // ~20% вставка
+            insert_iterative(&mut root, key, (ops + 10_000_000) as u64);
+        } else {
+            // ~30% поиск (имитация удаления)
+            black_box(find_iterative(&root, &key));
+        }
+        ops += 1;
+    }
+
+    let dt = t0.elapsed().as_secs_f64();
+
+    println!("\nВремя: {:.2} с", dt);
+    println!("Операций в секунду: {:.0}", N_OPERATIONS as f64 / dt);
+
+    drop(root); // delete_tree: Box освобождает поддеревья сам
+}

@@ -1,0 +1,9 @@
+"""tree_bench на Rattle. Собирается правилами из репозитория Rattle."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    # Папка rattle/ из https://github.com/anthropics/rattle, где уже собран build/rattle.
+    # По умолчанию репозиторий Rattle лежит рядом с lang-tree-bench. Этот путь есть и в .bazelrc.
+    path = "../../rattle/rattle",
+)

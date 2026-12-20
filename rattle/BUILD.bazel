@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Корень крейта — src/main.rt. o3 = True: полный набор оптимизаций, как -O3 у C/C++.
+rattle_binary(
+    name = "tree_bench",
+    deps = ["@rattle//library/std"],
+    o3 = True,
+)
