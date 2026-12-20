@@ -74,22 +74,24 @@ def main():
     print("Операции...", flush=True)
 
     ops = 0
+    checksum = 0  # сумма результатов поиска
     while ops < N_OPERATIONS:
         r = random.randint(0, 9)
         key = random_string()
 
         if r <= 4:          # ~50% поиск
-            _ = find_iterative(root, key)
+            checksum += find_iterative(root, key) or 0
         elif r <= 6:        # ~20% вставка
             insert_iterative(root, key, ops + 10_000_000)
         else:               # ~30% поиск (имитация удаления / проверки)
-            _ = find_iterative(root, key)
+            checksum += find_iterative(root, key) or 0
 
         ops += 1
 
     dt = time.perf_counter() - t0
     print(f"\nВремя: {dt:.2f} с")
     print(f"Операций в секунду: {N_OPERATIONS / dt:,.0f}")
+    print(f"Контрольная сумма: {checksum}")
 
 
 if __name__ == "__main__":

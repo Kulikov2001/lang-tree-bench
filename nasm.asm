@@ -13,6 +13,7 @@ section .data
     fmt_dot         db ".", 0
     fmt_newline     db 13, 10, 0
     fmt_time        db "Время: %.2f секунд", 13, 10, 0
+    fmt_sum         db "Контрольная сумма: %llu", 13, 10, 0
     
     ; Символы для генерации строк
     charset         db "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 0
@@ -25,6 +26,7 @@ section .data
     freq            dq 0
     start_time      dq 0
     end_time        dq 0
+    checksum        dq 0    ; сумма результатов поиска
     
     ; Буфер для временных строк
     align 16
@@ -531,6 +533,7 @@ main:
     mov rcx, [rax]
     mov rdx, r14
     call find_node
+    add [rel checksum], rax
     jmp .next_op
 
 .do_find2:
@@ -538,6 +541,7 @@ main:
     mov rcx, [rax]
     mov rdx, r14
     call find_node
+    add [rel checksum], rax
 
 .next_op:
     inc r13
@@ -564,6 +568,13 @@ main:
     lea rcx, [rel fmt_time]
     movq rdx, xmm0
     sub rsp, 32         ; Shadow space для printf
+    call printf
+    add rsp, 32
+
+    lea rcx, [rel fmt_sum]
+    lea rax, [rel checksum]
+    mov rdx, [rax]
+    sub rsp, 32
     call printf
     add rsp, 32
     

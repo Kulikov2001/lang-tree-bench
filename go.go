@@ -97,17 +97,18 @@ func main() {
 	fmt.Println("Операции...")
 
 	var ops uint64
+	var checksum uint64 // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
 	for ops < NOperations {
 		r := rand.Intn(10)
 		key := randomString()
 
 		switch {
 		case r <= 4: // ~50% поиск
-			_ = findIterative(root, key)
+			checksum += findIterative(root, key)
 		case r <= 6: // ~20% вставка
 			insertIterative(root, key, ops+10_000_000)
 		default: // ~30% поиск (имитация удаления)
-			_ = findIterative(root, key)
+			checksum += findIterative(root, key)
 		}
 		ops++
 	}
@@ -115,4 +116,5 @@ func main() {
 	dt := time.Since(t0).Seconds()
 	fmt.Printf("\nВремя: %.2f с\n", dt)
 	fmt.Printf("Операций в секунду: %.0f\n", float64(NOperations)/dt)
+	fmt.Printf("Контрольная сумма: %d\n", checksum)
 }

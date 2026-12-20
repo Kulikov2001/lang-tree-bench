@@ -110,19 +110,20 @@ int main() {
     std::cout << "Операции...\n";
 
     size_t ops = 0;
+    uint64_t checksum = 0; // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
     while (ops < N_OPERATIONS) {
         std::uniform_int_distribution<int> dist_r(0, 9);
         int r = dist_r(rng);
         std::string key = random_string(rng);
 
         if (r <= 4) {           // ~50% поиск
-            find_iterative(root, key);
+            checksum += find_iterative(root, key);
         }
         else if (r <= 6) {    // ~20% вставка
             insert_iterative(root, std::move(key), ops + 10'000'000);
         }
         else {                // ~30% поиск (имитация удаления)
-            find_iterative(root, key);
+            checksum += find_iterative(root, key);
         }
         ++ops;
     }
@@ -132,6 +133,7 @@ int main() {
     std::cout << "\nВремя: " << std::fixed << std::setprecision(2) << dt << " с\n";
     std::cout << "Операций в секунду: " << std::fixed << std::setprecision(0)
         << (static_cast<double>(N_OPERATIONS) / dt) << "\n";
+    std::cout << "Контрольная сумма: " << checksum << "\n";
 
     delete_tree(root);
 

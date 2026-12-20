@@ -11,7 +11,6 @@
 
 use std::cmp::Ordering;
 use std::fs::File;
-use std::hint::black_box;
 use std::io::{self, Read, Write};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -177,20 +176,20 @@ fn main() {
     println!("Операции...");
 
     let mut ops: usize = 0;
+    let mut checksum: u64 = 0; // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
     while ops < N_OPERATIONS {
         let r = rng.below(10);
         let key = random_string(&mut rng);
 
-        // black_box не даёт оптимизатору выкинуть поиск, результат которого не нужен
         if r <= 4 {
             // ~50% поиск
-            black_box(find_iterative(&root, &key));
+            checksum = checksum.wrapping_add(find_iterative(&root, &key));
         } else if r <= 6 {
             // ~20% вставка
             insert_iterative(&mut root, key, (ops + 10_000_000) as u64);
         } else {
             // ~30% поиск (имитация удаления)
-            black_box(find_iterative(&root, &key));
+            checksum = checksum.wrapping_add(find_iterative(&root, &key));
         }
         ops += 1;
     }
@@ -199,6 +198,7 @@ fn main() {
 
     println!("\nВремя: {:.2} с", dt);
     println!("Операций в секунду: {:.0}", N_OPERATIONS as f64 / dt);
+    println!("Контрольная сумма: {}", checksum);
 
     drop(root); // delete_tree: Box освобождает поддеревья сам
 }

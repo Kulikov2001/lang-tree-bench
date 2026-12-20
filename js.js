@@ -79,16 +79,17 @@ function main() {
   console.log('Операции...');
 
   let ops = 0;
+  let checksum = 0; // сумма результатов поиска: без неё движок вправе выкинуть поиск
   while (ops < N_OPERATIONS) {
     const r = Math.floor(Math.random() * 10);
     const key = randomString();
 
     if (r <= 4) {          // ~50% поиск
-      findIterative(root, key);
+      checksum += findIterative(root, key) ?? 0;
     } else if (r <= 6) {    // ~20% вставка
       insertIterative(root, key, ops + 10_000_000);
     } else {                // ~30% поиск (имитация удаления / проверки)
-      findIterative(root, key);
+      checksum += findIterative(root, key) ?? 0;
     }
 
     ops++;
@@ -97,6 +98,7 @@ function main() {
   const dt = (performance.now() - t0) / 1000;
   console.log(`\nВремя: ${dt.toFixed(2)} с`);
   console.log(`Операций в секунду: ${(N_OPERATIONS / dt).toLocaleString('ru-RU', { maximumFractionDigits: 0 })}`);
+  console.log(`Контрольная сумма: ${checksum}`);
 }
 
 main();

@@ -102,6 +102,9 @@ My hardware:
 - My everyday OS, so not clean measurements
 
 My results:
+
+> Measured on the old sources: the search result was not used anywhere, so the C++ compiler may have dropped the search entirely (see [Checksum](#checksum)), and NASM had the insert bug. These need re-measuring.
+
 N) Lang (Best/Worst [sec], kB)
 1) C++ 	      (2.88/3.27, 21kB)
 2) NASM       (3.72/4.28, 62kB) (before the insert bug was fixed, needs re-measuring)
@@ -115,11 +118,29 @@ N) Lang (Best/Worst [sec], kB)
 10) Python -O  (19.07/19.07, 3kB)
 11) Python -OO (19.94/23.84, 3kB)
 
+## Checksum
+
+Every version now adds up the search results into a checksum and prints it at the end, after the timer stops. Before, the result was simply discarded, and the search itself writes nothing to memory. A compiler that may assume every loop without side effects eventually terminates is then free to drop the search entirely, and searches are 80% of the operations. GCC does this for C++ by default (`-ffinite-loops`, from C++11 on), and Clang does it for both C and C++.
+
+The checksum is always 0: a random 24-character key practically never matches a key in the tree (there are 62²⁴ possible keys), so the search finds nothing. But the compiler cannot know that, so it has to search.
+
+Check on the laptop with the i7-4810MQ (GCC 13, Clang 18), median, s:
+
+| Variant | Result discarded | Result used |
+|---|---|---|
+| C++, g++ | 1.93 | 3.24 |
+| C++, clang++ | 2.00 | 3.58 |
+| C, gcc | 4.12 | 4.10 |
+| C, gcc `-ffinite-loops` | 2.55 | — |
+| C, clang | 2.58 | 4.12 |
+
+That explains C++ "winning" in the old measurements: without the checksum it is 2 times faster than C, with it only 20% faster. When the search is honest, gcc and clang are equal on C, and on C++ g++ is 10% faster than clang++. PGO (`-fprofile-use`) gave g++ nothing (1.94 vs 1.95): the test spends almost all its time waiting for memory.
+
 ## Linux measurements
 
 The same sources, built for Linux. Each round runs every program in turn, and there are 7 rounds. The tables give times in seconds: best, worst and median. The rank is by median, and the size is as built.
 
-The compiled languages (C++, C, NASM, Rust, Rattle, Go, FreePascal) were measured in one session, and the scripting ones (Node, Bun, PyPy, Python) in an earlier session on the same machine. On the laptop a repeat session matched the first within 1–2%. On the VPS sessions differ by up to 7%, and Rust and Rattle swap places there.
+All versions use the checksum, and all languages were measured in one session on each machine.
 
 build str on Linux:
 - C++: `g++ cpp.cpp -o cpp -O3 -march=native -s`
@@ -140,18 +161,20 @@ build str on Linux:
 
 | # | Language | Best | Worst | Median | Size |
 |---|---|---|---|---|---|
-| 1 | C++ | 2.41 | 2.79 | 2.69 | 22 kB |
-| 2 | NASM | 4.07 | 4.29 | 4.11 | 14 kB |
-| 3 | Rust | 4.25 | 4.51 | 4.35 | 488 kB |
-| 4 | Rattle | 4.39 | 4.99 | 4.66 | 231 kB |
-| 5 | FreePascal | 5.68 | 6.09 | 5.88 | 280 kB |
-| 6 | Go | 5.86 | 6.27 | 6.04 | 1,588 kB |
-| 7 | C | 6.47 | 6.95 | 6.79 | 18 kB |
-| 8 | Node | 8.22 | 8.91 | 8.60 | 2 kB |
-| 9 | PyPy --jit | 9.78 | 10.46 | 10.01 | 2 kB |
-| 10 | Bun | 10.55 | 11.53 | 11.02 | 2 kB |
-| 11 | Python -O | 16.15 | 17.05 | 16.49 | 2 kB |
-| 12 | Python -OO | 16.32 | 17.26 | 16.67 | 2 kB |
+| 1 | NASM | 3.88 | 4.39 | 4.11 | 14 kB |
+| 2 | Rust | 4.21 | 4.63 | 4.44 | 488 kB |
+| 3 | Rattle | 4.19 | 4.80 | 4.61 | 232 kB |
+| 4 | C++ | 4.52 | 5.04 | 4.77 | 22 kB |
+| 5 | Go | 5.71 | 6.59 | 5.89 | 1,592 kB |
+| 6 | FreePascal | 5.50 | 6.77 | 5.95 | 280 kB |
+| 7 | C | 6.34 | 6.83 | 6.62 | 18 kB |
+| 8 | Node | 8.15 | 9.53 | 8.60 | 2 kB |
+| 9 | PyPy --jit | 9.52 | 10.63 | 10.30 | 2 kB |
+| 10 | Bun | 10.67 | 11.69 | 11.16 | 2 kB |
+| 11 | Python -OO | 15.99 | 19.07 | 16.87 | 2 kB |
+| 12 | Python -O | 16.42 | 17.84 | 16.92 | 2 kB |
+
+The first session on the VPS was spoiled by outside noise: in three rounds out of seven every language got 20–35% slower at once. The table shows a repeat session, in which the rounds are on average no more than 9% slower than the best times, with no common dips.
 
 ### Laptop: Intel Core i7-4810MQ
 
@@ -163,18 +186,18 @@ build str on Linux:
 
 | # | Language | Best | Worst | Median | Size |
 |---|---|---|---|---|---|
-| 1 | C++ | 1.91 | 1.95 | 1.93 | 18 kB |
-| 2 | Rattle | 2.75 | 2.86 | 2.79 | 231 kB |
-| 3 | NASM | 2.79 | 2.90 | 2.80 | 14 kB |
-| 4 | Rust | 3.00 | 3.08 | 3.03 | 488 kB |
-| 5 | C | 4.04 | 4.10 | 4.08 | 18 kB |
-| 6 | Go | 4.24 | 4.40 | 4.32 | 1,588 kB |
-| 7 | FreePascal | 5.46 | 5.53 | 5.51 | 280 kB |
-| 8 | Node | 7.33 | 7.75 | 7.50 | 2 kB |
-| 9 | PyPy --jit | 7.48 | 7.64 | 7.54 | 2 kB |
-| 10 | Bun | 7.52 | 7.70 | 7.55 | 2 kB |
-| 11 | Python -O | 15.70 | 15.84 | 15.75 | 2 kB |
-| 12 | Python -OO | 15.63 | 15.94 | 15.83 | 2 kB |
+| 1 | Rattle | 2.75 | 2.85 | 2.80 | 232 kB |
+| 2 | NASM | 2.80 | 2.90 | 2.83 | 14 kB |
+| 3 | Rust | 2.99 | 3.08 | 3.06 | 488 kB |
+| 4 | C++ | 3.20 | 3.35 | 3.23 | 22 kB |
+| 5 | C | 4.04 | 4.58 | 4.09 | 18 kB |
+| 6 | Go | 4.27 | 4.36 | 4.32 | 1,592 kB |
+| 7 | FreePascal | 5.46 | 5.60 | 5.49 | 280 kB |
+| 8 | Node | 7.35 | 7.75 | 7.53 | 2 kB |
+| 9 | PyPy --jit | 7.51 | 7.65 | 7.57 | 2 kB |
+| 10 | Bun | 7.52 | 7.66 | 7.60 | 2 kB |
+| 11 | Python -O | 15.73 | 15.83 | 15.78 | 2 kB |
+| 12 | Python -OO | 15.68 | 16.00 | 15.98 | 2 kB |
 
 ### Why a 9950X lost to a 2014 laptop
 

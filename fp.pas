@@ -80,6 +80,7 @@ var
   i, ops: Integer;
   Key: string;
   r: Integer;
+  Checksum: QWord = 0; // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
 begin
   Randomize;
   StartTime := Now;
@@ -99,15 +100,16 @@ begin
     Key := RandomString;
 
     case r of
-      0..4: Find(Root, Key);                    // ~50% поиск
+      0..4: Checksum := Checksum + Find(Root, Key);   // ~50% поиск
       5..6: Insert(Root, Key, QWord(ops + 10000000)); // ~20% вставка
-      7..9: Find(Root, Key);                    // ~30% имитация удаления
+      7..9: Checksum := Checksum + Find(Root, Key);   // ~30% имитация удаления
     end;
 
     Inc(ops);
   end;
 
   WriteLn(Format('Время: %.2f секунд', [(Now - StartTime) * 86400.0]));
+  WriteLn('Контрольная сумма: ', Checksum);
   DisposeTree(Root);
   ReadLn;  // чтобы консоль не закрывалась сразу (опционально)
 end.

@@ -71,6 +71,7 @@ fn main() {
     // операции
     let mut keys_for_delete: Vec<String> = Vec::with_capacity(N_OPERATIONS / 6);
     let mut ops_count = 0;
+    let mut checksum: u64 = 0; // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
 
     while ops_count < N_OPERATIONS {
         let r: u32 = rng.gen_range(0..10);
@@ -78,14 +79,14 @@ fn main() {
 
         match r {
             0..=4 => { // поиск ~50%
-                let _ = root.find(&key);
+                checksum = checksum.wrapping_add(root.find(&key).unwrap_or(0));
             }
             5..=6 => { // вставка ~20%
                 root.insert(key, ops_count as u64);
             }
             7..=9 => { // удаление — имитируем через поиск и пропуск (настоящее удаление сложнее)
                 // для упрощения просто ищем — это тоже нагрузка на рекурсию
-                let _ = root.find(&key);
+                checksum = checksum.wrapping_add(root.find(&key).unwrap_or(0));
                 if ops_count % 3 == 0 {
                     keys_for_delete.push(key);
                 }
@@ -99,4 +100,5 @@ fn main() {
 
     println!("Дерево построено + {} операций", N_OPERATIONS);
     println!("Время: {:.2} с", duration.as_secs_f64());
+    println!("Контрольная сумма: {}", checksum);
 }

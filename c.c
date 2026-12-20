@@ -141,6 +141,7 @@ int main(void) {
     printf("Операции...\n");
     
     size_t ops = 0;
+    uint64_t checksum = 0; // сумма результатов поиска: без неё компилятор вправе выкинуть поиск
     while (ops < N_OPERATIONS) {
         int r = rand() % 10;
         char* key = random_string();
@@ -150,12 +151,12 @@ int main(void) {
         }
         
         if (r <= 4) {           // ~50% поиск
-            find_iterative(root, key);
+            checksum += find_iterative(root, key);
             free(key);
         } else if (r <= 6) {    // ~20% вставка
             insert_iterative(root, key, ops + 10000000);
         } else {                // ~30% поиск (имитация удаления)
-            find_iterative(root, key);
+            checksum += find_iterative(root, key);
             free(key);
         }
         ++ops;
@@ -165,6 +166,7 @@ int main(void) {
     
     printf("\nВремя: %.2f с\n", dt);
     printf("Операций в секунду: %.0f\n", (double)N_OPERATIONS / dt);
+    printf("Контрольная сумма: %llu\n", (unsigned long long)checksum);
     
     delete_tree(root);
     return 0;

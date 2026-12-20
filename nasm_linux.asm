@@ -25,6 +25,7 @@ section .data
     fmt_dot         db ".", 0
     fmt_newline     db 10, 0
     fmt_time        db "Время: %.2f секунд", 10, 0
+    fmt_sum         db "Контрольная сумма: %lu", 10, 0
 
     charset         db "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 0
 
@@ -35,6 +36,8 @@ section .bss
     alignb 16
     root            resq 1
     rng_state       resd 1
+    alignb 8
+    checksum        resq 1              ; сумма результатов поиска
     alignb 16
     ts_start        resq 2              ; struct timespec { tv_sec, tv_nsec }
     ts_end          resq 2
@@ -484,12 +487,14 @@ main:
     mov rdi, [root]
     mov rsi, r14
     call find_node
+    add [checksum], rax
     jmp .next_op
 
 .do_find2:
     mov rdi, [root]
     mov rsi, r14
     call find_node
+    add [checksum], rax
 
 .next_op:
     inc r13
@@ -512,6 +517,11 @@ main:
 
     lea rdi, [fmt_time]
     mov eax, 1                  ; один аргумент в xmm-регистрах
+    call printf wrt ..plt
+
+    lea rdi, [fmt_sum]
+    mov rsi, [checksum]
+    xor eax, eax
     call printf wrt ..plt
 
     mov rdi, [root]
